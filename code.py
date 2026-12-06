@@ -1,40 +1,43 @@
 import numpy as np
 import pandas as pd
-from pathlib import Path
 from scipy.optimize import milp, linprog, LinearConstraint, Bounds
-from scipy.sparse import coo_matrix
+from scipy.sparse import coo_matrix, vstack, csr_matrix
 
-PATH = "Bakery_sales_Dashboard.xlsx"
-POOL, KS, K_PROD, CAPS = 60, [10, 15, 20, 25, 30, 40], 30, [0.7, 1.0, 1.3]
+PATH = "Bakery_sales_raw_1.csv"
+POOL, KS, K_PROD, CAPS, SPLIT = 60, [10, 15, 20, 25, 30, 40], 30, [0.7, 1.0, 1.3], "2022-04-01"
 
 df = pd.read_csv(PATH, index_col=0)
 df["price"] = df.unit_price.str.replace(r"[^0-9,]", "", regex=True).str.replace(",", ".").astype(float)
 df["date"] = pd.to_datetime(df.date, format="%m/%d/%Y")
 df = df[(df.Quantity > 0) & (df.Quantity < 50) & (df.price > 0) & (df.article != ".")].copy()
 df["rev"] = df.Quantity * df.price
-total_rev = df.rev.sum()
+train, test = df[df.date < SPLIT], df[df.date >= SPLIT]
+print(f"Train: {train.date.min().date()} to {train.date.max().date()} ({train.date.nunique()} trading days)")
+print(f"Test:  {test.date.min().date()} to {test.date.max().date()} ({test.date.nunique()} trading days)")
 
-pool = list(df.groupby("article").rev.sum().sort_values(ascending=False).index[:POOL])
+def basket_table(d):
+    tk = d.groupby("ticket_number").agg(items=("article", frozenset), rev=("rev", "sum"))
+    return tk.groupby("items").agg(rev=("rev", "sum"), n=("rev", "size"))
+
+def served(S, bt):
+    S = set(S)
+    m = np.array([b <= S for b in bt.index])
+    return bt.rev[m].sum() / bt.rev.sum() * 100, bt.n[m].sum() / bt.n.sum() * 100
+
+pool = list(train.groupby("article").rev.sum().sort_values(ascending=False).index[:POOL])
 pool_set, idx = set(pool), {a: i for i, a in enumerate(pool)}
-tk = df.groupby("ticket_number").agg(items=("article", frozenset), rev=("rev", "sum"))
-n_tickets = len(tk)
-tk = tk[tk["items"].map(lambda s: s <= pool_set)]
-baskets = tk.groupby("items").agg(rev=("rev", "sum"), n=("rev", "size"))
-nP, nB = len(pool), len(baskets)
+bt_train, bt_test = basket_table(train), basket_table(test)
+bt_fit = bt_train[[b <= pool_set for b in bt_train.index]]
+nP, nB = len(pool), len(bt_fit)
 
 r, c, v = [], [], []
 row = 0
-for j, b in enumerate(baskets.index):
+for j, b in enumerate(bt_fit.index):
     for a in b:
         r += [row, row]; c += [nP + j, idx[a]]; v += [1, -1]; row += 1
 A_link = coo_matrix((v, (r, c)), shape=(row, nP + nB)).tocsr()
-obj1 = np.r_[np.zeros(nP), -baskets.rev.values]
+obj1 = np.r_[np.zeros(nP), -bt_fit.rev.values]
 integ = np.r_[np.ones(nP), np.zeros(nB)]
-
-def served(S):
-    S = set(S)
-    m = np.array([b <= S for b in baskets.index])
-    return baskets.rev[m].sum() / total_rev * 100, baskets.n[m].sum() / n_tickets * 100
 
 def assortment(K):
     cons = [LinearConstraint(A_link, -np.inf, 0),
@@ -47,22 +50,33 @@ rows, sets = [], {}
 for K in KS:
     opt, top = assortment(K), pool[:K]
     sets[K] = opt
-    (r_o, t_o), (r_t, t_t) = served(opt), served(top)
-    rows.append({"K": K, "top_K_rev_%": r_t, "opt_rev_%": r_o, "uplift_pts": r_o - r_t,
-                 "top_K_tickets_%": t_t, "opt_tickets_%": t_o,
+    (tr_o, _), (tr_t, _) = served(opt, bt_train), served(top, bt_train)
+    (te_o, tk_o), (te_t, tk_t) = served(opt, bt_test), served(top, bt_test)
+    rows.append({"K": K, "train_top_%": tr_t, "train_opt_%": tr_o, "test_top_%": te_t, "test_opt_%": te_o,
+                 "test_uplift_pts": te_o - te_t, "test_tickets_top_%": tk_t, "test_tickets_opt_%": tk_o,
                  "added": ", ".join(sorted(set(opt) - set(top))), "dropped": ", ".join(sorted(set(top) - set(opt)))})
 m1 = pd.DataFrame(rows)
-print("MODEL 1: ASSORTMENT (revenue share of tickets fully served)")
+print("\nMODEL 1: ASSORTMENT (revenue share of tickets fully served)")
 print(m1.drop(columns=["added", "dropped"]).round(2).to_string(index=False))
 print(m1[["K", "added", "dropped"]].to_string(index=False))
 
 S = sets[K_PROD]
-sub = df[df.article.isin(S)]
-D = (sub.groupby(["date", "article"]).Quantity.sum().unstack(fill_value=0)
-        .reindex(index=sorted(df.date.unique()), columns=S, fill_value=0))
-P = (sub.groupby("article").rev.sum() / sub.groupby("article").Quantity.sum()).reindex(S)
-mu, T, nS = D.mean(), len(D), len(S)
-Dv, Pv = D.values.astype(float), P.values
+
+def demand(d):
+    x = d[d.article.isin(S)].groupby(["date", "article"]).Quantity.sum().unstack(fill_value=0)
+    return x.reindex(index=sorted(d.date.unique()), columns=S, fill_value=0)
+
+def prices(d):
+    x = d[d.article.isin(S)]
+    return (x.groupby("article").rev.sum() / x.groupby("article").Quantity.sum()).reindex(S)
+
+Dtr, Dte = demand(train), demand(test)
+Ptr = prices(train)
+Pte = prices(test).fillna(Ptr)
+mu = Dtr.mean()
+Dv, Pv, T, nS = Dtr.values.astype(float), Ptr.values, len(Dtr), len(S)
+Dt, Pt = Dte.values.astype(float), Pte.values
+
 dd, jj = np.nonzero(Dv)
 nC = len(dd)
 A_prod = coo_matrix((np.r_[np.ones(nC), -np.ones(nC)],
@@ -71,11 +85,10 @@ A_prod = coo_matrix((np.r_[np.ones(nC), -np.ones(nC)],
 bounds2 = np.column_stack([np.zeros(nS + nC), np.r_[np.full(nS, np.inf), Dv[dd, jj]]])
 obj2 = np.r_[np.zeros(nS), -Pv[jj] / T]
 
-def exp_rev(q):
-    return (np.minimum(Dv, np.asarray(q)[None, :]) * Pv).sum() / T
+def exp_rev(q, D, P):
+    return (np.minimum(D, np.asarray(q)[None, :]) * P).sum() / len(D)
 
 def production(cap):
-    from scipy.sparse import vstack, csr_matrix
     A = vstack([A_prod, csr_matrix(np.r_[np.ones(nS), np.zeros(nC)][None, :])])
     res = linprog(obj2, A_ub=A, b_ub=np.r_[np.zeros(nC), cap], bounds=bounds2, method="highs")
     assert res.status == 0, res.message
@@ -86,17 +99,18 @@ for cp in CAPS:
     cap = cp * mu.sum()
     q_opt = production(cap)
     q_avg = (mu / mu.sum() * cap).values
-    w = (mu * P)
+    w = mu * Ptr
     q_rev = (w / w.sum() * cap).values
-    r_o, r_a, r_r = exp_rev(q_opt), exp_rev(q_avg), exp_rev(q_rev)
-    rows.append({"capacity_%": int(cp * 100), "units_per_day": cap, "opt_rev_per_day": r_o,
-                 "prop_demand_rev": r_a, "prop_revenue_rev": r_r,
-                 "uplift_vs_demand_%": (r_o / r_a - 1) * 100,
-                 "unmet_units_%": np.maximum(Dv - q_opt[None, :], 0).sum() / Dv.sum() * 100,
-                 "demand_ceiling_rev": (Dv * Pv).sum() / T})
+    te_o, te_a, te_r = (exp_rev(q, Dt, Pt) for q in (q_opt, q_avg, q_rev))
+    rows.append({"capacity_%": int(cp * 100), "units_per_day": cap,
+                 "train_opt_rev": exp_rev(q_opt, Dv, Pv), "test_opt_rev": te_o,
+                 "test_prop_demand_rev": te_a, "test_prop_revenue_rev": te_r,
+                 "test_uplift_vs_demand_%": (te_o / te_a - 1) * 100,
+                 "test_unmet_units_%": np.maximum(Dt - q_opt[None, :], 0).sum() / Dt.sum() * 100,
+                 "test_demand_ceiling_rev": (Dt * Pt).sum() / len(Dt)})
     alloc[cp] = q_opt
 m2 = pd.DataFrame(rows)
 print(f"\nMODEL 2: PRODUCTION ALLOCATION (K = {K_PROD} products, expected revenue per trading day)")
 print(m2.round(2).to_string(index=False))
-A = pd.DataFrame({f"{int(cp * 100)}%": alloc[cp] for cp in CAPS}, index=S).assign(mean_demand=mu, price=P)
+A = pd.DataFrame({f"{int(cp * 100)}%": alloc[cp] for cp in CAPS}, index=S).assign(mean_demand=mu, price=Ptr)
 print(A.sort_values("100%", ascending=False).head(10).round(1).to_string())
