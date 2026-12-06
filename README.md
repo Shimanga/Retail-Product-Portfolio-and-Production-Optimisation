@@ -6,7 +6,7 @@ Retail businesses make interconnected decisions about the products they offer an
 
 This study uses 234,000 transaction lines from a French bakery to build two connected optimisation models. An assortment model chooses which products to stock, and a production model allocates daily capacity across the chosen products. Both models are fitted on an earlier period and tested on a later one, and compared against simple decision rules.
 
-The project extends my earlier Excel analysis of the same data (`Exploratory-Sales-Data-Analysis`). The Excel work described what sold. This version decides what to stock and how much to produce, using only the transactions in the dataset.
+The project extends my earlier Excel analysis of the same data (`Bakery_sales_Dashboard.xlsx`). The Excel work described what sold. This version decides what to stock and how much to produce, using only the transactions in the dataset.
 
 ## Research questions
 
