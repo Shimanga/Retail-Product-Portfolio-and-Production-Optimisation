@@ -1,13 +1,19 @@
 # Retail Product Portfolio and Production Optimisation
 
-A quantitative modelling and operations research study using French bakery transaction data.
+## A Quantitative Study of Retail Assortment and Production Planning
 
-This project extends my earlier Excel analysis of the same data ([Strategic-decision-making-Project](https://github.com/Shimanga/strategic-decision-making)). The Excel work described what sold. This version builds two optimisation models that decide what to stock and how much to produce, using only the transactions in the dataset.
+Retail businesses make interconnected decisions about the products they offer and how they allocate limited resources to meet customer demand. A bakery has a large product range, limited space to display it and finite production capacity. It must decide which products to offer and how to split production across them.
+
+This study uses 234,000 transaction lines from a French bakery to build two connected optimisation models. An assortment model chooses which products to stock, and a production model allocates daily capacity across the chosen products. Both models are fitted on an earlier period and tested on a later one, and compared against simple decision rules.
+
+The project extends my earlier Excel analysis of the same data (`Exploratory-Sales-Data-Analysis`). The Excel work described what sold. This version decides what to stock and how much to produce, using only the transactions in the dataset.
 
 ## Research questions
 
 1. Which products should the bakery stock when it can only offer K products?
 2. How should a limited daily production capacity be split across those products?
+
+The two decisions are linked. Model 2 uses the 30-product assortment chosen by Model 1.
 
 ## Data
 
@@ -23,6 +29,17 @@ This project extends my earlier Excel analysis of the same data ([Strategic-deci
 * Kept: lines with positive quantity, positive price and quantity below 50.
 * Removed: the "." article, refund lines, zero-price freebies, and three lines of 50 units or more (a 200-unit keying error and two exceptional bulk orders).
 
+### Train/test split
+
+The data is split by date. Both models are fitted on the training period only and then scored on the later test period, which they have not seen.
+
+| Period | Dates | Trading days |
+| --- | --- | --- |
+| Train | 2 Jan 2021 to 31 Mar 2022 | 420 |
+| Test | 1 Apr 2022 to 30 Sep 2022 | 180 |
+
+The product pool, baskets, demand and prices used to build each model all come from the training period.
+
 ## Model 1: Assortment selection (binary integer programme)
 
 Choose at most K products to maximise the revenue of tickets that can be served in full.
@@ -32,81 +49,84 @@ $$\max \sum_{b} R_b \, y_b \quad \text{s.t.} \quad y_b \le x_i \;\; \forall i \i
 * $x_i = 1$ if product $i$ is stocked.
 * A basket $b$ is a unique set of products bought on one ticket. $R_b$ is the total revenue of all tickets with that basket.
 * $y_b$ can only be 1 if every product in the basket is stocked.
-* The model works from the 60 highest-revenue products. Tickets containing any other product count as not servable, for both the optimised set and the baseline.
-* The baseline is the top K products ranked by revenue.
+* The model works from the 60 highest-revenue products in the training period. Tickets containing any other product count as not servable, for both the optimised set and the baseline.
+* The baseline is the top K products ranked by training-period revenue.
 
 ### Results
 
-Share of total revenue from fully served tickets:
+Share of total revenue from fully served tickets. The optimised set is chosen on the training period and scored on both periods.
 
-| K | Top K by revenue | Optimised | Uplift (points) | Tickets served, top K | Tickets served, optimised |
-| --- | --- | --- | --- | --- | --- |
-| 10 | 40.31% | 41.08% | 0.77 | 55.49% | 56.77% |
-| 15 | 46.18% | 49.44% | 3.26 | 59.92% | 66.58% |
-| 20 | 49.60% | 56.79% | 7.18 | 62.65% | 71.06% |
-| 25 | 53.40% | 62.91% | 9.51 | 65.98% | 76.03% |
-| 30 | 67.10% | 68.64% | 1.54 | 77.34% | 80.61% |
-| 40 | 76.55% | 79.10% | 2.56 | 85.11% | 88.99% |
+| K | Top K (train) | Optimised (train) | Top K (test) | Optimised (test) | Uplift on test (points) | Tickets served on test, top K | Tickets served on test, optimised |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 10 | 39.88% | 40.91% | 40.39% | 41.39% | 1.00 | 56.83% | 57.50% |
+| 15 | 45.10% | 49.00% | 46.03% | 49.85% | 3.82 | 60.98% | 66.45% |
+| 20 | 49.13% | 56.34% | 50.44% | 57.37% | 6.93 | 63.56% | 72.06% |
+| 25 | 52.97% | 62.35% | 54.16% | 63.91% | 9.75 | 66.91% | 77.18% |
+| 30 | 66.73% | 68.13% | 67.75% | 68.81% | 1.06 | 78.17% | 81.35% |
+| 40 | 76.91% | 78.86% | 77.62% | 79.12% | 1.49 | 86.63% | 89.60% |
 
 Findings:
 
-* Optimisation matters most for small assortments (K = 15 to 25). At K = 25 it serves 9.5 points more revenue than the revenue ranking.
-* At K = 25 the gain comes from low-price, high-frequency items such as COUPE (a 0.15 line on about 14% of tickets), BOULE 200G, FICELLE and PAIN AUX RAISINS, which a revenue ranking undervalues. They replace FINANCIER X5, KOUIGN AMANN, PAIN BANETTE and DIVERS VIENNOISERIE. At K = 30 and 40 the swaps are smaller (the TARTE FRUITS lines are dropped, for example) and the gain is under 3 points.
-* At K = 30 the revenue ranking already includes COUPE, so the gain narrows.
+* The gains hold on unseen data. At K = 25 the optimised assortment serves 9.75 points more revenue than the revenue ranking in the test period, in line with the 9.38 points in the training period.
+* Optimisation matters most for small assortments (K = 15 to 25). The gain comes from low-price, high-frequency items such as COUPE (a 0.15 line on about 14% of tickets), BOULE 200G, FICELLE and PAIN AUX RAISINS, which a revenue ranking undervalues. At K = 25 they replace DIVERS VIENNOISERIE, FINANCIER X5, KOUIGN AMANN and PAIN BANETTE.
+* The gain narrows to about one point at K = 30, because the revenue ranking already includes COUPE by then. At K = 30 and 40 the swaps are smaller (the TARTE FRUITS lines are dropped, for example).
 
 ## Model 2: Production allocation (linear programme)
 
-Using the 30-product assortment from Model 1, choose one daily production quantity per product to maximise expected revenue. Each of the 600 trading days is a demand scenario.
+Using the 30-product assortment from Model 1, choose one daily production quantity per product to maximise expected revenue. Each training-period trading day is a demand scenario.
 
 $$\max \frac{1}{T} \sum_{d} \sum_{i} p_i \, s_{id} \quad \text{s.t.} \quad s_{id} \le q_i, \quad s_{id} \le D_{id}, \quad \sum_i q_i \le C, \quad q_i, s_{id} \ge 0$$
 
 * $q_i$ is the production quantity of product $i$.
 * $s_{id}$ is the quantity sold on day $d$. $D_{id}$ is observed demand.
-* $p_i$ is the average selling price of product $i$.
-* $C$ is capacity in units per day. Scenarios: 70% (constrained), 100% (normal) and 130% (expanded) of average total daily demand.
+* $p_i$ is the average selling price of product $i$ in the training period.
+* $C$ is capacity in units per day. Scenarios: 70% (constrained), 100% (normal) and 130% (expanded) of average total daily training demand.
 * Baselines: allocate capacity in proportion to average demand, and in proportion to revenue contribution.
+* The plans are scored on the test period using the test-period demand and average prices.
 
 ### Results
 
 Expected revenue per trading day (euros):
 
-| Capacity | Units per day | Optimised | Proportional to demand | Proportional to revenue | Uplift vs demand | Unmet units |
-| --- | --- | --- | --- | --- | --- | --- |
-| 70% | 374.88 | 517.05 | 449.09 | 501.52 | 15.13% | 43.60% |
-| 100% | 535.54 | 614.55 | 560.52 | 593.63 | 9.64% | 29.48% |
-| 130% | 696.20 | 675.68 | 635.51 | 651.33 | 6.32% | 20.53% |
+| Capacity | Units per day | Optimised (train) | Optimised (test) | Proportional to demand (test) | Proportional to revenue (test) | Uplift vs demand (test) | Unmet units (test) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 70% | 347.99 | 472.64 | 544.71 | 465.90 | 528.42 | 16.92% | 51.84% |
+| 100% | 497.14 | 564.01 | 666.84 | 600.70 | 641.52 | 11.01% | 37.47% |
+| 130% | 646.28 | 618.73 | 751.06 | 699.41 | 717.98 | 7.39% | 27.34% |
 
-The revenue ceiling if every unit of demand were met is 772.25 per day.
+The revenue ceiling in the test period, if every unit of demand were met, is 923.92 per day.
 
 Findings:
 
-* The optimised allocation beats both simple rules at every capacity level, with the largest gain (15%) when capacity is tightest.
-* Traditional baguette takes the largest allocation in every scenario, but at 70% capacity it is cut to 130 units against average demand of about 197. Higher-priced items are protected: FORMULE SANDWICH (price about 6.7) is allocated 15 units at 70% capacity, above its average demand of about 9, because the plan covers its high-demand days.
-* Extra capacity has diminishing returns. Moving from 100% to 130% raises revenue by about 10%, and about 20% of units are still unmet.
+* The optimised allocation beats both simple rules at every capacity level on unseen data, with the largest gain (about 17%) when capacity is tightest.
+* Test-period revenue per day is higher than in training because summer is a larger share of the test period (July and August are two of its six months) than of the training period. Capacity is set from training demand, so more demand goes unmet in the test period.
+* Traditional baguette takes the largest allocation in every scenario, but at 70% capacity it is cut to 120 units against average training demand of about 180. Higher-priced items are protected: FORMULE SANDWICH (price about 6.6) is allocated 15 units at 70% capacity, above its average demand of about 8, because the plan covers its high-demand days.
+* Extra capacity has diminishing returns and a large share of demand stays unmet. Moving from 100% to 130% raises test revenue by about 13%, and about 27% of units are still unmet.
 
 ## Assumptions and limitations
 
-* **Revenue, not profit.** The data has no unit costs or leftover-stock values, so Model 2 maximises revenue and has no cost of overproduction. Capacity is the only brake on production.
+* **Revenue, not profit.** The data has no unit costs or leftover-stock values, so Model 2 maximises revenue and has no cost of overproduction. Capacity is the only brake on production. This is not a profitability analysis.
 * **Capacity is in units.** Every product uses one unit of capacity. No production times or ingredient requirements are available. The 70/100/130% levels are scenarios, not measured capacities.
 * **All-or-nothing baskets.** Model 1 assumes a ticket is lost if any product on it is not stocked. There is no demand transfer to substitutes.
-* **Candidate pool.** Model 1 considers the top 60 products by revenue. Products outside the pool, and tickets containing them, are not part of the optimisation.
-* **No seasonality in Model 2.** One quantity is chosen per product across all trading days, although summer demand is roughly double winter demand. Season-specific plans are a natural extension.
-* **In-sample evaluation.** The models are optimised and evaluated on the same history. A train/test split by date would test how well the plans hold up.
+* **Candidate pool.** Model 1 considers the top 60 products by training revenue. Products outside the pool, and tickets containing them, are not part of the optimisation.
+* **No seasonality in Model 2.** One quantity is chosen per product across all trading days, although summer demand is roughly double winter demand. The test period has a larger summer share than the training period, so the plans are scored on a different demand mix from the one they were built on. Season-specific plans are a natural extension.
+* **Single split.** One chronological split is used, not repeated validation. The test period is six months, so results could change with a different cut-off.
 * **Refunds.** Refund lines are dropped rather than netted against the original sales (0.55% of rows).
 
 ## How to run
 
-1. Place the data file in `Bakery_sales_Dashboard.xlsx`.
+1. Place `Bakery_sales_raw_1.csv` in the same folder as `code.py`.
 2. Install the requirements: `pip install pandas numpy scipy`.
 3. Run `code.py`, or paste it into one notebook cell. It prints the results of both models.
 
-Settings are on one line near the top of the script: `POOL` (candidate products), `KS` (assortment sizes tested), `K_PROD` (assortment used for Model 2) and `CAPS` (capacity scenarios).
+Settings are on one line near the top of the script: `POOL` (candidate products), `KS` (assortment sizes tested), `K_PROD` (assortment used for Model 2), `CAPS` (capacity scenarios) and `SPLIT` (first day of the test period).
 
 Solver: SciPy's HiGHS, through `scipy.optimize.milp` (Model 1) and `scipy.optimize.linprog` (Model 2). Both models are solved to optimality.
 
 ## Repository structure
 
 ```
+Bakery_sales_raw_1.csv
 Bakery_sales_Dashboard.xlsx
 code.py
 README.md
@@ -117,8 +137,8 @@ README.md
 * Add season and day-type scenarios to Model 2.
 * Add demand transfer to substitute products in Model 1.
 * Add unit costs and leftover values when they become available, and move to a profit objective.
-* Validate the plans on a hold-out period.
+* Repeat the validation over several rolling train/test windows.
 
 ## Author
 
-Shimanga. Quantitative Researcher, Lusaka, Zambia.
+Shimanga. Agricultural data and risk analyst, Lusaka, Zambia. 
