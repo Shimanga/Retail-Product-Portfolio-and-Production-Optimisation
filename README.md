@@ -141,4 +141,4 @@ README.md
 
 ## Author
 
-Shimanga. Agricultural data and risk analyst, Lusaka, Zambia. 
+Shimanga. Quantitative Researcher, Lusaka, Zambia. 
