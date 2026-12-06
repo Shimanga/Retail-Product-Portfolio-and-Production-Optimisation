@@ -2,7 +2,7 @@
 
 A quantitative modelling and operations research study using French bakery transaction data.
 
-This project extends my earlier Excel analysis of the same data ([Excel-Sales-Data-Analysis-Project](https://github.com/Shimanga/Excel-Sales-Data-Analysis-Project)). The Excel work described what sold. This version builds two optimisation models that decide what to stock and how much to produce, using only the transactions in the dataset.
+This project extends my earlier Excel analysis of the same data ([Strategic-decision-making-Project](https://github.com/Shimanga/strategic-decision-making)). The Excel work described what sold. This version builds two optimisation models that decide what to stock and how much to produce, using only the transactions in the dataset.
 
 ## Research questions
 
