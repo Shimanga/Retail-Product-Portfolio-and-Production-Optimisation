@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 from scipy.optimize import milp, linprog, LinearConstraint, Bounds
-from scipy.sparse import coo_matrix, vstack, csr_matrix
+from scipy.sparse import coo_matrix
 
 PATH = "Bakery_sales_raw_1.csv"
 POOL, KS, K_PROD, CAPS, SPLIT = 60, [10, 15, 20, 25, 30, 40], 30, [0.7, 1.0, 1.3], "2022-04-01"
@@ -74,30 +74,28 @@ Dtr, Dte = demand(train), demand(test)
 Ptr = prices(train)
 Pte = prices(test).fillna(Ptr)
 mu = Dtr.mean()
-Dv, Pv, T, nS = Dtr.values.astype(float), Ptr.values, len(Dtr), len(S)
+Dv, Pv = Dtr.values.astype(float), Ptr.values
 Dt, Pt = Dte.values.astype(float), Pte.values
-
-dd, jj = np.nonzero(Dv)
-nC = len(dd)
-A_prod = coo_matrix((np.r_[np.ones(nC), -np.ones(nC)],
-                     (np.r_[np.arange(nC), np.arange(nC)], np.r_[nS + np.arange(nC), jj])),
-                    shape=(nC, nS + nC)).tocsr()
-bounds2 = np.column_stack([np.zeros(nS + nC), np.r_[np.full(nS, np.inf), Dv[dd, jj]]])
-obj2 = np.r_[np.zeros(nS), -Pv[jj] / T]
 
 def exp_rev(q, D, P):
     return (np.minimum(D, np.asarray(q)[None, :]) * P).sum() / len(D)
 
-def production(cap):
-    A = vstack([A_prod, csr_matrix(np.r_[np.ones(nS), np.zeros(nC)][None, :])])
-    res = linprog(obj2, A_ub=A, b_ub=np.r_[np.zeros(nC), cap], bounds=bounds2, method="highs")
+def production(Dm, Pm, cap):
+    n_days, n = Dm.shape
+    dd, jj = np.nonzero(Dm)
+    nC = len(dd)
+    A = coo_matrix((np.r_[np.ones(nC), -np.ones(nC), np.ones(n)],
+                    (np.r_[np.arange(nC), np.arange(nC), np.full(n, nC)], np.r_[n + np.arange(nC), jj, np.arange(n)])),
+                   shape=(nC + 1, n + nC)).tocsr()
+    bounds = np.column_stack([np.zeros(n + nC), np.r_[np.full(n, np.inf), Dm[dd, jj]]])
+    res = linprog(np.r_[np.zeros(n), -Pm[jj] / n_days], A_ub=A, b_ub=np.r_[np.zeros(nC), cap], bounds=bounds, method="highs")
     assert res.status == 0, res.message
-    return res.x[:nS]
+    return res.x[:n]
 
 rows, alloc = [], {}
 for cp in CAPS:
     cap = cp * mu.sum()
-    q_opt = production(cap)
+    q_opt = production(Dv, Pv, cap)
     q_avg = (mu / mu.sum() * cap).values
     w = mu * Ptr
     q_rev = (w / w.sum() * cap).values
@@ -114,3 +112,43 @@ print(f"\nMODEL 2: PRODUCTION ALLOCATION (K = {K_PROD} products, expected revenu
 print(m2.round(2).to_string(index=False))
 A = pd.DataFrame({f"{int(cp * 100)}%": alloc[cp] for cp in CAPS}, index=S).assign(mean_demand=mu, price=Ptr)
 print(A.sort_values("100%", ascending=False).head(10).round(1).to_string())
+
+SEASON = {12: "low", 1: "low", 2: "low", 10: "low", 11: "low", 3: "shoulder", 4: "shoulder", 5: "shoulder",
+          6: "shoulder", 9: "shoulder", 7: "peak", 8: "peak"}
+
+def segment(dates):
+    d = pd.DatetimeIndex(dates)
+    return pd.Series([f"{SEASON[m]}|{'weekend' if w >= 5 else 'weekday'}" for m, w in zip(d.month, d.dayofweek)], index=d)
+
+seg_tr, seg_te = segment(Dtr.index), segment(Dte.index)
+print("\nTraining days per segment:", seg_tr.value_counts().sort_index().to_dict())
+
+tot_tr, tot_te = Dtr.sum(axis=1), Dte.sum(axis=1)
+f_seg = seg_te.map(tot_tr.groupby(seg_tr.values).mean()).values
+mae = pd.Series({"overall mean forecast": (tot_te - tot_tr.mean()).abs().mean(),
+                 "season x day-type forecast": (tot_te - f_seg).abs().mean()})
+print("\nDEMAND FORECAST (total daily units of the 30 products, test period)")
+print(pd.DataFrame({"MAE_units": mae, "MAE_%_of_mean": mae / tot_te.mean() * 100}).round(1).to_string())
+
+rows = []
+for cp in CAPS:
+    cap = cp * mu.sum()
+    q_single = alloc[cp]
+    q_seg, q_segp = {}, {}
+    for s_ in sorted(set(seg_tr)):
+        m = (seg_tr == s_).values
+        q_seg[s_] = production(Dv[m], Pv, cap)
+        mu_s = pd.Series(Dv[m].mean(axis=0), index=S)
+        q_segp[s_] = (mu_s / mu_s.sum() * cap).values
+    def test_plan(plans):
+        qs = np.array([plans.get(g, q_single) for g in seg_te])
+        return (np.minimum(Dt, qs) * Pt).sum() / len(Dt), np.maximum(Dt - qs, 0).sum() / Dt.sum() * 100
+    r_single, u_single = exp_rev(q_single, Dt, Pt), np.maximum(Dt - q_single[None, :], 0).sum() / Dt.sum() * 100
+    r_segp, _ = test_plan(q_segp)
+    r_seg, u_seg = test_plan(q_seg)
+    rows.append({"capacity_%": int(cp * 100), "single_plan_rev": r_single, "seasonal_prop_demand_rev": r_segp,
+                 "seasonal_opt_rev": r_seg, "uplift_vs_single_%": (r_seg / r_single - 1) * 100,
+                 "unmet_single_%": u_single, "unmet_seasonal_%": u_seg})
+m3 = pd.DataFrame(rows)
+print("\nMODEL 2 EXTENSION: SEASONAL PRODUCTION PLAN (test period, expected revenue per trading day)")
+print(m3.round(2).to_string(index=False))
