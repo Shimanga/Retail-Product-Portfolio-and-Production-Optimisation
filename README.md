@@ -96,9 +96,9 @@ Findings:
 
 ## How to run
 
-1. Place the data file in `data/raw/Bakery_sales_raw_1.csv`.
+1. Place the data file in `Bakery_sales_Dashboard.xlsx`.
 2. Install the requirements: `pip install pandas numpy scipy`.
-3. Run `bakery_models.py`, or paste it into one notebook cell. It prints the results of both models.
+3. Run `code.py`, or paste it into one notebook cell. It prints the results of both models.
 
 Settings are on one line near the top of the script: `POOL` (candidate products), `KS` (assortment sizes tested), `K_PROD` (assortment used for Model 2) and `CAPS` (capacity scenarios).
 
@@ -107,8 +107,8 @@ Solver: SciPy's HiGHS, through `scipy.optimize.milp` (Model 1) and `scipy.optimi
 ## Repository structure
 
 ```
-data/raw/Bakery_sales_raw_1.csv
-bakery_models.py
+Bakery_sales_Dashboard.xlsx
+code.py
 README.md
 ```
 
@@ -121,4 +121,4 @@ README.md
 
 ## Author
 
-Shimanga. Agricultural data and risk analyst, Lusaka, Zambia. [Add links and contact details here.]
+Shimanga. Quantitative Researcher, Lusaka, Zambia.
