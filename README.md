@@ -4,9 +4,9 @@
 
 Retail businesses make interconnected decisions about the products they offer and how they allocate limited resources to meet customer demand. A bakery has a large product range, limited space to display it and finite production capacity. It must decide which products to offer and how to split production across them.
 
-This study uses 234,000 transaction lines from a French bakery to build two connected optimisation models. An assortment model chooses which products to stock, and a production model allocates daily capacity across the chosen products. Both models are fitted on an earlier period and tested on a later one, and compared against simple decision rules.
+This study uses 234,000 transaction lines from a French bakery to build two connected optimisation models. An assortment model chooses which products to stock, and a production model allocates daily capacity across the chosen products. Both models are fitted on an earlier period and tested on a later one, and compared against simple decision rules. A seasonal demand forecast extends the production model.
 
-The project extends my earlier Excel analysis of the same data (`Bakery_sales_Dashboard.xlsx`). The Excel work described what sold. This version decides what to stock and how much to produce, using only the transactions in the dataset.
+The project extends my earlier Excel analysis of the same data (`Bakery_sales_Dashboard.xlsx`, included here). The Excel work described what sold. This version decides what to stock and how much to produce, using only the transactions in the dataset.
 
 ## Research questions
 
@@ -103,13 +103,48 @@ Findings:
 * Traditional baguette takes the largest allocation in every scenario, but at 70% capacity it is cut to 120 units against average training demand of about 180. Higher-priced items are protected: FORMULE SANDWICH (price about 6.6) is allocated 15 units at 70% capacity, above its average demand of about 8, because the plan covers its high-demand days.
 * Extra capacity has diminishing returns and a large share of demand stays unmet. Moving from 100% to 130% raises test revenue by about 13%, and about 27% of units are still unmet.
 
+## Model 2 extension: Seasonal demand forecast and production plan
+
+Model 2 uses one plan for every day, but demand varies strongly with the season. The extension forecasts demand by season and day type, then builds a separate production plan for each.
+
+* **Segments:** 3 seasons (low: October to February, shoulder: March to June and September, peak: July and August) and 2 day types (weekday, weekend), giving 6 segments. The season grouping is a calendar rule, based on summer being the peak.
+* **Forecast:** the demand scenarios for a segment are the training days in that segment. Segments range from 18 training days (peak weekends) to 124 (low-season weekdays).
+* **Plan:** Model 2 is solved separately for each segment, with the same total daily capacity as the single plan, so the comparison isolates the effect of seasonal planning.
+* **Baselines:** the single plan from Model 2, and a seasonal plan that splits capacity in proportion to each segment's average demand.
+
+### Forecast accuracy
+
+Error in predicting the total daily units of the 30 products, on the test period:
+
+| Forecast | Mean absolute error (units) | Error as % of mean demand |
+| --- | --- | --- |
+| Overall training mean | 253.1 | 41.0% |
+| Season and day-type mean | 139.4 | 22.6% |
+
+### Production results
+
+Expected revenue per trading day on the test period (euros):
+
+| Capacity | Single plan | Seasonal, proportional to demand | Seasonal, optimised | Uplift vs single plan | Unmet units, single | Unmet units, seasonal |
+| --- | --- | --- | --- | --- | --- | --- |
+| 70% | 544.71 | 479.90 | 562.19 | 3.21% | 51.84% | 51.75% |
+| 100% | 666.84 | 614.85 | 679.79 | 1.94% | 37.47% | 37.07% |
+| 130% | 751.06 | 710.81 | 761.02 | 1.33% | 27.34% | 24.83% |
+
+Findings:
+
+* Forecasting by season and day type cuts the daily demand error by almost half, from 41% to 23% of mean demand.
+* The seasonal plan beats the single plan at every capacity level, but by less than the forecast gain: 3.2%, 1.9% and 1.3%.
+* Optimisation matters more than segmentation. The seasonal plan that only splits capacity in proportion to demand earns less than the single optimised plan at every capacity level.
+* Total capacity is the same in every season here, so peak-season demand stays largely unmet. Letting capacity vary by season is a different decision and is left as an extension.
+
 ## Assumptions and limitations
 
 * **Revenue, not profit.** The data has no unit costs or leftover-stock values, so Model 2 maximises revenue and has no cost of overproduction. Capacity is the only brake on production. This is not a profitability analysis.
 * **Capacity is in units.** Every product uses one unit of capacity. No production times or ingredient requirements are available. The 70/100/130% levels are scenarios, not measured capacities.
 * **All-or-nothing baskets.** Model 1 assumes a ticket is lost if any product on it is not stocked. There is no demand transfer to substitutes.
 * **Candidate pool.** Model 1 considers the top 60 products by training revenue. Products outside the pool, and tickets containing them, are not part of the optimisation.
-* **No seasonality in Model 2.** One quantity is chosen per product across all trading days, although summer demand is roughly double winter demand. The test period has a larger summer share than the training period, so the plans are scored on a different demand mix from the one they were built on. Season-specific plans are a natural extension.
+* **Coarse seasonal segments.** Some segments have few training days (18 for peak weekends), the season boundaries are a calendar rule, and capacity is the same in every season. The test period has a larger summer share than the training period, so the plans are scored on a different demand mix from the one they were built on.
 * **Single split.** One chronological split is used, not repeated validation. The test period is six months, so results could change with a different cut-off.
 * **Refunds.** Refund lines are dropped rather than netted against the original sales (0.55% of rows).
 
@@ -134,11 +169,11 @@ README.md
 
 ## Possible extensions
 
-* Add season and day-type scenarios to Model 2.
+* Let production capacity vary by season, not only the product mix.
 * Add demand transfer to substitute products in Model 1.
 * Add unit costs and leftover values when they become available, and move to a profit objective.
 * Repeat the validation over several rolling train/test windows.
 
 ## Author
 
-Shimanga. Quantitative Researcher, Lusaka, Zambia. 
+Shimanga Mubitana. Quantitative Researcher, Lusaka, Zambia.
